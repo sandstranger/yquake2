@@ -73,14 +73,16 @@ compress_for_stbiw(unsigned char *data, int data_len, int *out_len, int quality)
  * RGB or RGBA. The pixels must be given row-wise, stating at the top
  * left.
  */
-void VID_WriteScreenshot(int width, int height, int comp, const void* data)
+static void
+VID_WriteScreenshot(int width, int height, int comp, const void* data)
 {
+	enum {fmt_tga = 0, fmt_bmp = 1, fmt_png = 2, fmt_jpg = 3};
 	char picname[80];
 	char checkname[MAX_OSPATH];
 	int i, success = 0;
 	static const char* supportedFormats[] = { "tga", "bmp", "png", "jpg" };
 	static const int numFormats = ARRLEN(supportedFormats);
-	int format = 0; // 0=tga, 1=bmp, 2=png, 3=jpg
+	int format = fmt_tga;
 	int quality = 85;
 	int argc = Cmd_Argc();
 	const char* gameDir = FS_Gamedir();
@@ -124,27 +126,13 @@ void VID_WriteScreenshot(int width, int height, int comp, const void* data)
 
 			quality = atoi(q);
 
-			if (format == 2) // png
+			if (format == fmt_png)
 			{
-				if (quality < 0)
-				{
-					quality = 0;
-				}
-				else if (quality > 9)
-				{
-					quality = 9;
-				}
+				quality = Q_clamp(quality, 0, 9);
 			}
-			else if(format == 3) // jpg
+			else if(format == fmt_jpg)
 			{
-				if (quality < 1)
-				{
-					quality = 1;
-				}
-				else if (quality > 100)
-				{
-					quality = 100;
-				}
+				quality = Q_clamp(quality, 1, 100);
 			}
 		}
 	}
@@ -173,17 +161,17 @@ void VID_WriteScreenshot(int width, int height, int comp, const void* data)
 
 	switch (format) // 0=tga, 1=bmp, 2=png, 3=jpg
 	{
-		case 0:
+		case fmt_tga:
 			success = stbi_write_tga(checkname, width, height, comp, data);
 			break;
-		case 1:
+		case fmt_bmp:
 			success = stbi_write_bmp(checkname, width, height, comp, data);
 			break;
-		case 2:
+		case fmt_png:
 			stbi_write_png_compression_level = (quality < 10) ? quality : 7;
 			success = stbi_write_png(checkname, width, height, comp, data, 0);
 			break;
-		case 3:
+		case fmt_jpg:
 			success = stbi_write_jpg(checkname, width, height, comp, data, quality);
 			break;
 	}
@@ -511,8 +499,7 @@ VID_CheckChanges(void)
 		"gles1",
 		"soft"
 	};
-
-#define R_ORDER_LEN	ARRLEN(r_order)
+	static const int r_order_len = ARRLEN(r_order);
 
 	// Hack around renderers that still abuse vid_fullscreen
 	// to communicate restart requests to the client.
@@ -549,35 +536,25 @@ VID_CheckChanges(void)
 		// Mkay, let's try our luck.
 		while (!VID_LoadRenderer())
 		{
-			qboolean r_selected[R_ORDER_LEN], r_present_in_list = false;
-			int i;
+			int next_test = 0;
 
-			for (i = 0; i < R_ORDER_LEN; i++)
+			for (int i = 0; i < r_order_len; i++)
 			{
-				r_selected[i] = (strcmp(vid_renderer->string, r_order[i]) == 0);
-				r_present_in_list |= r_selected[i];
-			}
-
-			if (!r_present_in_list)	// custom - unrecognized renderer
-			{
-				i = -1;	// use first in list
-				goto change_renderer;
-			}
-
-			for (i = 0; i < R_ORDER_LEN - 1; i++)	// trying 1 by 1, following order
-			{
-				if (r_selected[i])
+				if (strcmp(vid_renderer->string, r_order[i]) == 0)
 				{
-					goto change_renderer;
+					next_test = i + 1;
+					break;
 				}
 			}
 
-			Com_Error(ERR_FATAL, "No usable renderer found!\n");
-			return;
+			if (next_test == r_order_len)
+			{
+				Com_Error(ERR_FATAL, "No usable renderer found!\n");
+				return;
+			}
 
-change_renderer:
-			Com_Printf("Retrying with %s...\n", r_order[i + 1]);
-			Cvar_Set("vid_renderer", r_order[i + 1]);
+			Com_Printf("Retrying with %s...\n", r_order[next_test]);
+			Cvar_Set("vid_renderer", r_order[next_test]);
 		}
 
 		// Unblock the client.
@@ -588,9 +565,6 @@ change_renderer:
 	{
 		cl.refresh_prepped = false;
 	}
-
-#undef R_ORDER_LEN
-
 }
 
 /*

@@ -210,9 +210,12 @@ GL3_RotateForEntity(entity_t *e, gl3drawCmd_t* drawCmd)
 
 
 static void
-GL3_Strings(void)
+GL3_Strings(qboolean show_ext)
 {
+	void (*Printf_Ext)(const char *msg, ...) =
+		(show_ext) ? Com_Printf : Com_DPrintf ;
 	GLint i, numExtensions;
+
 	Com_Printf("GL_VENDOR: %s\n", gl3config.vendor_string);
 	Com_Printf("GL_RENDERER: %s\n", gl3config.renderer_string);
 	Com_Printf("GL_VERSION: %s\n", gl3config.version_string);
@@ -220,12 +223,20 @@ GL3_Strings(void)
 
 	glGetIntegerv(GL_NUM_EXTENSIONS, &numExtensions);
 
-	Com_Printf("GL_EXTENSIONS:");
+	Printf_Ext("GL_EXTENSIONS:");
 	for(i = 0; i < numExtensions; i++)
 	{
-		Com_Printf(" %s", (const char*)glGetStringi(GL_EXTENSIONS, i));
+		Printf_Ext(" %s", (const char*)glGetStringi(GL_EXTENSIONS, i));
 	}
-	Com_Printf("\n");
+	Printf_Ext("\n");
+
+	Com_Printf("GL_NUM_EXTENSIONS: %d\n", numExtensions);
+}
+
+static void
+GL3_Strings_f(void)
+{
+	GL3_Strings(true);
 }
 
 static void
@@ -364,7 +375,7 @@ GL3_Register(void)
 	ri.Cmd_AddCommand("imagelist", GL3_ImageList_f);
 	ri.Cmd_AddCommand("screenshot", GL3_ScreenShot);
 	ri.Cmd_AddCommand("modellist", GL3_Mod_Modellist_f);
-	ri.Cmd_AddCommand("gl_strings", GL3_Strings);
+	ri.Cmd_AddCommand("gl_strings", GL3_Strings_f);
 }
 
 /*
@@ -582,8 +593,8 @@ GL3_Init(void)
 	gl3config.version_string = (const char*)glGetString(GL_VERSION);
 	gl3config.glsl_version_string = (const char*)glGetString(GL_SHADING_LANGUAGE_VERSION);
 
-	Com_Printf("\nOpenGL setting:\n");
-	GL3_Strings();
+	Com_Printf("\nOpenGL features:\n");
+	GL3_Strings(false);
 
 	/*
 	if (gl_config.major_version < 3)
@@ -598,7 +609,7 @@ GL3_Init(void)
 	}
 	*/
 
-	Com_Printf("\n\nProbing for OpenGL extensions:\n");
+	Com_Printf("\nProbing for OpenGL extensions:\n");
 
 
 	/* Anisotropic */
@@ -671,7 +682,7 @@ GL3_Init(void)
 	return true;
 }
 
-void
+static void
 GL3_Shutdown(void)
 {
 	ri.Cmd_RemoveCommand("modellist");
@@ -969,54 +980,62 @@ GL3_Add3DdrawCmdToBatch(const gl3_3D_vtx_t* verts, int numVerts, GLenum drawMode
 	assert(drawCmd.shaderIdx != -1);
 
 	// translate triangle fan/strip to just triangle indices
-	if(drawMode == GL_TRIANGLE_FAN)
+	switch (drawMode)
 	{
-		for(GLushort i=1; i < numVerts-1; ++i)
+		case GL_TRIANGLE_FAN:
 		{
-			GLushort* add = da_addn_uninit(idxBuf, 3);
+			const GLushort verts = (GLushort)(numVerts - 1);
+			for (GLushort i = 1; i < verts; ++i)
+			{
+				GLushort *add = da_addn_uninit(idxBuf, 3);
 
-			add[0] = nextVtxIdx;
-			add[1] = nextVtxIdx+i;
-			add[2] = nextVtxIdx+i+1;
+				add[0] = nextVtxIdx;
+				add[1] = nextVtxIdx + i;
+				add[2] = nextVtxIdx + i + 1;
+			}
+			break;
 		}
-	}
-	else if(drawMode == GL_TRIANGLE_STRIP)
-	{
-		GLushort i;
-		for(i=1; i < numVerts-2; i+=2)
+
+		case GL_TRIANGLE_STRIP:
 		{
-			// add two triangles at once, because the vertex order is different
-			// for odd vs even triangles
-			GLushort* add = da_addn_uninit(idxBuf, 6);
+			GLushort i, verts = (GLushort)(numVerts - 2);
+			for (i = 1; i < verts; i += 2)
+			{
+				// add two triangles at once, because the vertex order is different
+				// for odd vs even triangles
+				GLushort *add = da_addn_uninit(idxBuf, 6);
 
-			add[0] = nextVtxIdx + i-1;
-			add[1] = nextVtxIdx + i;
-			add[2] = nextVtxIdx + i+1;
+				add[0] = nextVtxIdx + i - 1;
+				add[1] = nextVtxIdx + i;
+				add[2] = nextVtxIdx + i + 1;
 
-			add[3] = nextVtxIdx + i;
-			add[4] = nextVtxIdx + i+2;
-			add[5] = nextVtxIdx + i+1;
+				add[3] = nextVtxIdx + i;
+				add[4] = nextVtxIdx + i + 2;
+				add[5] = nextVtxIdx + i + 1;
+			}
+			// add remaining triangle, if any
+			if (i < verts + 1)
+			{
+				GLushort *add = da_addn_uninit(idxBuf, 3);
+
+				add[0] = nextVtxIdx + i - 1;
+				add[1] = nextVtxIdx + i;
+				add[2] = nextVtxIdx + i + 1;
+			}
+			break;
 		}
-		// add remaining triangle, if any
-		if(i < numVerts-1)
+
+		case GL_TRIANGLES:
 		{
-			GLushort* add = da_addn_uninit(idxBuf, 3);
-
-			add[0] = nextVtxIdx + i-1;
-			add[1] = nextVtxIdx + i;
-			add[2] = nextVtxIdx + i+1;
+			GLushort *add = da_addn_uninit(idxBuf, numVerts);
+			for (GLushort i = 0; i < (GLushort)numVerts; ++i)
+				add[i] = nextVtxIdx + i;
+			break;
 		}
-	}
-	else if(drawMode == GL_TRIANGLES)
-	{
-		GLushort* add = da_addn_uninit(idxBuf, numVerts);
-		for(GLushort i=0; i<numVerts; ++i)
-			add[i] = nextVtxIdx + i;
-	}
-	else
-	{
-		Com_Printf("GL3_BufferAndDraw3D(): WARNING: Unsupported drawmode 0x%x\n", drawMode);
-		return;
+
+		default:
+			Com_Printf("%s: WARNING - Unsupported drawmode 0x%x\n", __func__, drawMode);
+			return;
 	}
 
 	da_addn(vtxBuf, verts, numVerts);
@@ -2100,7 +2119,7 @@ GL3_Clear(void)
 	}
 }
 
-void
+static void
 GL3_BeginFrame(float camera_separation)
 {
 #if 0 // TODO: stereo stuff

@@ -47,7 +47,7 @@ int c_brush_polys, c_alias_polys;
 
 float v_blend[4]; /* final blending color */
 
-void R_Strings(void);
+extern void R_Strings(qboolean show_ext);
 
 /* view origin */
 vec3_t vup;
@@ -255,7 +255,7 @@ R_DrawSpriteModel(entity_t *currententity, const model_t *currentmodel)
 	glColor4f(1, 1, 1, 1);
 }
 
-void
+static void
 R_DrawNullModel(entity_t *currententity)
 {
 	vec3_t shadelight;
@@ -313,7 +313,7 @@ R_DrawNullModel(entity_t *currententity)
 	glEnable(GL_TEXTURE_2D);
 }
 
-void
+static void
 R_DrawEntitiesOnList(void)
 {
 	int i;
@@ -516,7 +516,7 @@ R_DrawParticles2(int num_particles, const particle_t particles[],
 	YQ2_VLAFREE(clr);
 }
 
-void
+static void
 R_DrawParticles(void)
 {
 	qboolean stereo_split_tb = ((gl_state.stereo_mode == STEREO_SPLIT_VERTICAL) && gl_state.camera_separation);
@@ -584,7 +584,7 @@ R_DrawParticles(void)
 	}
 }
 
-void
+static void
 R_PolyBlend(void)
 {
 	if (!gl_polyblend->value)
@@ -643,7 +643,7 @@ R_ResetClearColor(void)
 	}
 }
 
-void
+static void
 R_SetupFrame(void)
 {
 	int i;
@@ -760,7 +760,7 @@ R_SetPerspective(GLdouble fovy)
 	glFrustum(xmin, xmax, ymin, ymax, zNear, zFar);
 }
 
-void
+static void
 R_SetupGL(void)
 {
 	int x, x2, y2, y, w, h;
@@ -914,7 +914,7 @@ R_Flash(void)
 	R_PolyBlend();
 }
 
-void
+static void
 R_SetGL2D(void)
 {
 	int x, w, y, h;
@@ -1213,13 +1213,19 @@ RI_RenderFrame(refdef_t *fd)
 	R_SetGL2D();
 }
 
+static void
+R_Strings_f(void)
+{
+	R_Strings(true);
+}
+
 #ifdef YQ2_GL1_GLES
 #define ONLY_ENABLED_IN_GL1   "0"
 #else
 #define ONLY_ENABLED_IN_GL1   "1"
 #endif
 
-void
+static void
 R_Register(void)
 {
 	gl_lefthand = ri.Cvar_Get("hand", "0", CVAR_USERINFO | CVAR_ARCHIVE);
@@ -1314,7 +1320,7 @@ R_Register(void)
 	ri.Cmd_AddCommand("imagelist", R_ImageList_f);
 	ri.Cmd_AddCommand("screenshot", R_ScreenShot);
 	ri.Cmd_AddCommand("modellist", Mod_Modellist_f);
-	ri.Cmd_AddCommand("gl_strings", R_Strings);
+	ri.Cmd_AddCommand("gl_strings", R_Strings_f);
 }
 
 #undef ONLY_ENABLED_IN_GL1
@@ -1532,19 +1538,14 @@ RI_Init(void)
 	// --------
 
 	/* get our various GL strings */
-	Com_Printf("\nOpenGL setting:\n");
+	gl_config.vendor_string     = (const char *)glGetString(GL_VENDOR);
+	gl_config.renderer_string   = (const char *)glGetString(GL_RENDERER);
+	gl_config.version_string    = (const char *)glGetString(GL_VERSION);
+	gl_config.extensions_string = (const char *)glGetString(GL_EXTENSIONS);
+	gl_config.num_extensions    = Word_Count(gl_config.extensions_string);
 
-	gl_config.vendor_string = (char *)glGetString(GL_VENDOR);
-	Com_Printf("GL_VENDOR: %s\n", gl_config.vendor_string);
-
-	gl_config.renderer_string = (char *)glGetString(GL_RENDERER);
-	Com_Printf("GL_RENDERER: %s\n", gl_config.renderer_string);
-
-	gl_config.version_string = (char *)glGetString(GL_VERSION);
-	Com_Printf("GL_VERSION: %s\n", gl_config.version_string);
-
-	gl_config.extensions_string = (char *)glGetString(GL_EXTENSIONS);
-	Com_Printf("GL_EXTENSIONS: %s\n", gl_config.extensions_string);
+	Com_Printf("\nOpenGL features:\n");
+	R_Strings(false);
 
 	sscanf(gl_config.version_string, "%d.%d", &gl_config.major_version, &gl_config.minor_version);
 
@@ -1557,7 +1558,7 @@ RI_Init(void)
 		return false;
 	}
 
-	Com_Printf("\n\nProbing for OpenGL extensions:\n");
+	Com_Printf("\nProbing for OpenGL extensions:\n");
 
 	// ----
 
@@ -1788,7 +1789,7 @@ RI_Init(void)
 	return true;
 }
 
-void
+static void
 RI_Shutdown(void)
 {
 	ri.Cmd_RemoveCommand("modellist");
@@ -1808,7 +1809,7 @@ RI_Shutdown(void)
 	QGL_Shutdown();
 }
 
-void
+static void
 RI_BeginFrame(float camera_separation)
 {
 	gl_state.camera_separation = camera_separation;
@@ -1968,7 +1969,7 @@ RI_BeginFrame(float camera_separation)
 	R_Clear();
 }
 
-void
+static void
 RI_SetPalette(const unsigned char *palette)
 {
 	int i;

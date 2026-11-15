@@ -464,7 +464,7 @@ SV_SendClientDatagram(client_t *client)
 	   so that entity references will be current */
 	if (client->datagram.overflowed)
 	{
-		Com_Printf("WARNING: datagram overflowed for %s\n", client->name);
+		Com_DPrintf("WARNING: datagram overflowed for %s\n", client->name);
 	}
 	else
 	{
@@ -476,7 +476,7 @@ SV_SendClientDatagram(client_t *client)
 	if (msg.overflowed)
 	{
 		/* must have room left for the packet header */
-		Com_Printf("WARNING: msg overflowed for %s\n", client->name);
+		Com_DPrintf("WARNING: msg overflowed for %s\n", client->name);
 		SZ_Clear(&msg);
 	}
 
@@ -538,14 +538,22 @@ static int
 SV_NextDemoChunk(byte *msgbuf)
 {
 	size_t r;
-	int n;
+	int n = 0;
 
 	if (sv_paused->value)
 	{
 		return 0;
 	}
 
+	if (sv.demofile_left < 4)
+	{
+		Com_Printf("%s: end of file, left %d bytes\n",
+			__func__, sv.demofile_left);
+		return -1;
+	}
+
 	r = FS_FRead(&n, 4, 1, sv.demofile);
+	sv.demofile_left -= r;
 
 	if (r != 4)
 	{
@@ -559,6 +567,13 @@ SV_NextDemoChunk(byte *msgbuf)
 		return -1;
 	}
 
+	if (n < 0 || n > sv.demofile_left)
+	{
+		Com_Printf("%s: negative msglen %d, left %d bytes\n",
+			__func__, n, sv.demofile_left);
+		return -1;
+	}
+
 	if (n > MAX_MSGLEN)
 	{
 		Com_Error(ERR_DROP,
@@ -566,6 +581,7 @@ SV_NextDemoChunk(byte *msgbuf)
 	}
 
 	r = FS_FRead(msgbuf, n, 1, sv.demofile);
+	sv.demofile_left -= r;
 
 	return (r == n) ? n : -1;
 }

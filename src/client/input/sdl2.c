@@ -1200,17 +1200,18 @@ IN_Update(void)
 
 #if SDL_VERSION_ATLEAST(2, 24, 0)	// support for battery status changes
 			case SDL_JOYBATTERYUPDATED:
-				if (!controller || event.jbattery.which != SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller)))
+				if ( !controller || event.jbattery.which != SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(controller))
+					|| event.jbattery.level > SDL_JOYSTICK_POWER_LOW )
 				{
 					break;
 				}
-				if (event.jbattery.level == SDL_JOYSTICK_POWER_LOW)
-				{
-					Com_Printf("WARNING: Gamepad battery Low, it is recommended to connect it by cable.\n");
-				}
-				else if (event.jbattery.level == SDL_JOYSTICK_POWER_EMPTY)
+				if (event.jbattery.level == SDL_JOYSTICK_POWER_EMPTY)
 				{
 					SCR_CenterPrint("ALERT: Gamepad battery almost Empty.\n");
+				}
+				else	// event.jbattery.level == SDL_JOYSTICK_POWER_LOW
+				{
+					Com_Printf("WARNING: Gamepad battery Low, it is recommended to connect it by cable.\n");
 				}
 				break;
 #endif	// SDL_VERSION_ATLEAST(2, 24, 0)
@@ -1299,8 +1300,7 @@ IN_Update(void)
 						break;
 					}
 
-				default:
-					break;	// avoiding compiler warning
+				default: break;	// avoiding compiler warning
 			}
 			countdown_reason = REASON_NONE;
 		}
@@ -1450,7 +1450,7 @@ IN_SmoothedStickRotation(float value)
 	//				0 for immediate consumption
 	float immediate_weight = (fabsf(value) - bottom_threshold)
 					/ (top_threshold - bottom_threshold);
-	immediate_weight = Q_min( Q_max(immediate_weight, 0.0f), 1.0f ); // clamp to [0, 1] range
+	immediate_weight = Q_clamp(immediate_weight, 0.0f, 1.0f);
 
 	// now we can push the smooth sample
 	float smooth_weight = 1.0f - immediate_weight;
@@ -2547,7 +2547,7 @@ IN_Haptic_Prepare(void)
 
 #ifndef NO_SDL_GYRO
 
-static void
+static inline void
 IN_Joy_IMU_Treatment(SDL_Joystick *joystick, const char* joystick_name, int joy_num)
 {
 	SDL_JoystickClose(joystick);
@@ -2555,7 +2555,7 @@ IN_Joy_IMU_Treatment(SDL_Joystick *joystick, const char* joystick_name, int joy_
 	Com_Printf ("Skipping IMU device.\n");
 }
 
-static void
+static inline void
 IN_Gyro_and_LED_Enabling(void)
 {
 	if (!controller) return;
@@ -2583,17 +2583,13 @@ IN_Gyro_and_LED_Enabling(void)
 	}
 	else
 	{
-		if (!found_gyro)
-		{
-			Com_Printf("Gyro sensor not found.\n");
-		}
+		Com_Printf("Sensors not found:");
+		if (!found_gyro)	Com_Printf(" Gyro");
+		if (!found_gyro && !found_accel)	Com_Printf(",");
+		if (!found_accel)	Com_Printf(" Accelerometer");
+		Com_Printf("\n");
 
-		if (!found_accel)
-		{
-			Com_Printf("Accelerometer sensor not found.\n");
-		}
-
-		// Both were required for gyro support, so disable them completely.
+		// Both are required for gyro support, so disable them completely.
 		SDL_GameControllerSetSensorEnabled(controller, SDL_SENSOR_GYRO, SDL_FALSE);
 		SDL_GameControllerSetSensorEnabled(controller, SDL_SENSOR_ACCEL, SDL_FALSE);
 	}
@@ -2604,7 +2600,7 @@ IN_Gyro_and_LED_Enabling(void)
 	}
 }
 
-static qboolean
+static inline qboolean
 IN_GameController_Verify_Init_Complete(void)
 {
 	return show_gamepad;
@@ -2612,7 +2608,7 @@ IN_GameController_Verify_Init_Complete(void)
 
 #else	// with NO_SDL_GYRO
 
-static void
+static inline void
 IN_Joy_IMU_Treatment(SDL_Joystick *joystick, const char* joystick_name, int joy_num)
 {
 	// If it's not a Left JoyCon, use it as Gyro
@@ -2641,13 +2637,13 @@ IN_Joy_IMU_Treatment(SDL_Joystick *joystick, const char* joystick_name, int joy_
 	}
 }
 
-static void
+static inline void
 IN_Gyro_and_LED_Enabling(void)
 {
 	// Unavailable in this case
 }
 
-static qboolean
+static inline qboolean
 IN_GameController_Verify_Init_Complete(void)
 {
 	return (show_gamepad && show_gyro);
@@ -2734,7 +2730,7 @@ IN_Controller_Init(qboolean notify_user)
 			goto next_joy;
 		}
 
-		Com_Printf ("Buttons = %d, Axes = %d, Hats = %d\n", SDL_JoystickNumButtons(joystick),
+		Com_DPrintf ("Buttons = %d, Axes = %d, Hats = %d\n", SDL_JoystickNumButtons(joystick),
 			SDL_JoystickNumAxes(joystick), SDL_JoystickNumHats(joystick));
 		is_controller = SDL_IsGameController(i);
 
@@ -2763,11 +2759,7 @@ IN_Controller_Init(qboolean notify_user)
 			}
 
 			show_gamepad = true;
-			Com_Printf("Enabled as Game Controller, settings:\n%s\n", SDL_GameControllerMapping(controller));
-			IN_Gyro_and_LED_Enabling();
-
-			joystick_haptic = SDL_HapticOpenFromJoystick(SDL_GameControllerGetJoystick(controller));
-			IN_Haptic_Prepare();
+			Com_Printf("Enabled as Game Controller, ");
 
 #if SDL_VERSION_ATLEAST(2, 0, 18)	// support for query on features from controller
 			if (SDL_GameControllerHasRumble(controller))
@@ -2778,12 +2770,17 @@ IN_Controller_Init(qboolean notify_user)
 #endif
 			{
 				show_haptic = true;
-				Com_Printf("Rumble support available.\n");
+				Com_Printf("with Rumble support.\n");
 			}
 			else
 			{
-				Com_Printf("Controller doesn't support rumble.\n");
+				Com_Printf("Rumble unsupported.\n");
 			}
+
+			Com_DPrintf("SDL mapping: %s\n", SDL_GameControllerMapping(controller));
+			joystick_haptic = SDL_HapticOpenFromJoystick(SDL_GameControllerGetJoystick(controller));
+			IN_Haptic_Prepare();
+			IN_Gyro_and_LED_Enabling();
 		}
 
 next_joy:
@@ -2792,6 +2789,8 @@ next_joy:
 		if (i == numjoysticks) i = 0;
 	}
 	while (i != joy_num);
+
+	if (show_gyro && IsCalibrationZero()) Com_Printf("NOTE: Gyro calibration might be required!\n");
 
 	IN_GamepadLabels_Changed();
 	IN_GamepadConfirm_Changed();

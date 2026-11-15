@@ -90,7 +90,7 @@ ED_CallSpawn(edict_t *ent)
 	gi.dprintf("%s doesn't have a spawn function\n", ent->classname);
 }
 
-char *
+static char *
 ED_NewString(const char *string)
 {
 	char *newb, *new_p;
@@ -362,15 +362,7 @@ SpawnEntities(const char *mapname, char *entities, const char *spawnpoint)
 
 	skill_level = floor(skill->value);
 
-	if (skill_level < 0)
-	{
-		skill_level = 0;
-	}
-
-	if (skill_level > 3)
-	{
-		skill_level = 3;
-	}
+	skill_level = Q_clamp(skill_level, SKILL_EASY, SKILL_HARDPLUS);
 
 	if (skill->value != skill_level)
 	{
