@@ -1360,10 +1360,10 @@ CMod_LoadLeafs(lump_t *l)
 		return;
 	}
 
-	/* need to save space for box planes */
-	if (count > MAX_MAP_PLANES)
+	/* Reserve one leaf for the box hull. */
+	if (count >= MAX_MAP_LEAFS)
 	{
-		Com_Error(ERR_DROP, "Map has too many planes");
+		Com_Error(ERR_DROP, "Map has too many leafs");
 	}
 
 	out = map_leafs;
@@ -1589,9 +1589,9 @@ CMod_LoadAreaPortals(lump_t *l)
 
 	count = l->filelen / sizeof(*in);
 
-	if (count > MAX_MAP_AREAS)
+	if (count > MAX_MAP_AREAPORTALS)
 	{
-		Com_Error(ERR_DROP, "Map has too many areas");
+		Com_Error(ERR_DROP, "Map has too many area portals");
 	}
 
 	out = map_areaportals;
